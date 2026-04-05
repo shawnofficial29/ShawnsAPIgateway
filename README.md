@@ -114,6 +114,14 @@ I built **`ShawnApiGateway.sln`** in **Release**. The output shows all four proj
 
 ---
 
+### 6. GitHub Actions — CI build on GitHub’s runners
+
+![GitHub Actions: successful Build workflow run](docs/screenshots/06-github-actions-build-success.png)
+
+After I pushed to **`main`**, the **Build** workflow (see [.github/workflows/dotnet.yml](.github/workflows/dotnet.yml)) ran on GitHub. The run I captured shows the **`build`** job **succeeded**: **checkout**, **Setup .NET 8**, **Restore**, and **Build** all completed with green checks (about **23s** total). That matches what I already verify locally with **`dotnet build`**, but proves the same solution also compiles in a clean **Ubuntu** CI environment.
+
+---
+
 ## Repo layout
 
 | Path | What it is |
