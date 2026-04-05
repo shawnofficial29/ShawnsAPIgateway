@@ -1,0 +1,58 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  api1:
+    build:
+      context: ./src/Api1
+      dockerfile: Dockerfile
+    expose:
+      - "8080"
+
+  api2:
+    build:
+      context: ./src/Api2
+      dockerfile: Dockerfile
+    expose:
+      - "8080"
+
+  api3:
+    build:
+      context: ./src/Api3
+      dockerfile: Dockerfile
+    expose:
+      - "8080"
+
+  gateway:
+    build:
+      context: ./src/Gateway
+      dockerfile: Dockerfile
+    ports:
+      - "5000:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__Redis: redis:6379
+      Backends__Api1: http://api1:8080
+      Backends__Api2: http://api2:8080
+      Backends__Api3: http://api3:8080
+      ReverseProxy__Clusters__cluster1__Destinations__d1__Address: "http://api1:8080/"
+      ReverseProxy__Clusters__cluster2__Destinations__d1__Address: "http://api2:8080/"
+      ReverseProxy__Clusters__cluster3__Destinations__d1__Address: "http://api3:8080/"
+      # Auth0__Domain: your-tenant.auth0.com
+      # Auth0__Audience: https://your-api-identifier
+    depends_on:
+      - redis
+      - api1
+      - api2
+      - api3
+
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - gateway

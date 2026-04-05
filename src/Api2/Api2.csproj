@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>Shawn.Api2</RootNamespace>
+    <AssemblyName>Api2</AssemblyName>
+  </PropertyGroup>
+</Project>
