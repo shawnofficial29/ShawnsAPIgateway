@@ -1,25 +1,26 @@
 # Shawn's API Gateway
 
-.NET 8 solution: a **YARP** reverse-proxy gateway with **three** sample backend APIs, optional **Auth0** JWT validation at the edge, **rate limiting** (in-memory or **Redis**), **Serilog** JSON logging, **liveness/readiness** health checks, **Docker** images, **Docker Compose** (+ optional **Nginx**).
+I built a **.NET 8** solution that acts as an **API gateway** in front of **three** small backend APIs. The gateway uses **YARP** for reverse proxying, optional **Auth0** JWT validation, **rate limiting** (in-memory or **Redis**), **Serilog** JSON logging, **liveness/readiness** health checks, and **Docker** / **Docker Compose** (with optional **Nginx**). I host the code on **GitHub** and wired **GitHub Actions** so every push builds the full solution.
 
 [![Build](https://github.com/shawnofficial29/ShawnsAPIGateway/actions/workflows/dotnet.yml/badge.svg)](https://github.com/shawnofficial29/ShawnsAPIGateway/actions/workflows/dotnet.yml)
 
-## What this project implements
+## What I built
 
-| Area | Implementation |
-|------|----------------|
-| Multi-service API | Three minimal APIs (`Api1`–`Api3`) on ports **5001**–**5003** |
-| API gateway | **Gateway** on **5000** by default; **YARP** routes `/api/service-a`, `/api/service-b`, `/api/service-c` to backends with path transforms |
-| Request forwarding | Method, query, body; **X-Correlation-Id** generated/propagated to downstream |
-| Authentication | **JWT Bearer** via **Auth0** (`Auth0:Domain`, `Auth0:Audience`) when configured; proxied routes require auth |
-| Rate limiting | **Fixed window** per IP; **Redis**-backed counters when `ConnectionStrings:Redis` is set |
-| Caching / Redis | Redis used for **distributed rate limit** keys (not response caching) |
-| Observability | **Serilog** compact JSON; `/health` (live), `/health/ready` (backends + Redis) |
-| Security headers | Custom middleware (X-Content-Type-Options, X-Frame-Options, Referrer-Policy); **CORS** from config |
-| Containers | **Dockerfile** per project; **docker-compose** wires gateway, APIs, Redis, Nginx |
-| Secrets | **User secrets** / env vars for Auth0 and Redis — **never committed** |
+| Area | What I did |
+|------|------------|
+| Backends | Implemented **three** minimal APIs (`Api1`–`Api3`) on **5001–5003** with health and echo-style endpoints. |
+| Gateway | Implemented a **Gateway** on **5000** by default (I used **5080** on my machine when 5000 was unavailable). **YARP** routes `/api/service-a`, `/api/service-b`, and `/api/service-c` to the right service with path prefix stripping. |
+| Forwarding | Forwarded method, query string, and body; added **X-Correlation-Id** middleware and forwarded that header downstream. |
+| Auth | Integrated **Auth0**: JWT Bearer validation using my tenant and API **audience**; when configured, proxied routes require a valid **access token**. I used a **Machine-to-Machine** app and the **client credentials** flow to test locally. |
+| Rate limiting | Added ASP.NET Core **fixed-window** rate limiting per IP; when I set **Redis**, I switched to **Redis-backed** counters for distributed-style limits. |
+| Redis | Used **Redis** for rate-limit keys (not response caching). I ran Redis in **Docker** locally and pointed the gateway at `localhost:6379` via **user secrets**. |
+| Observability | Added **Serilog** compact JSON logs and **health** endpoints: **`/health`** for liveness and **`/health/ready`** for readiness (backends + Redis). |
+| Security | Added middleware for common security headers and **CORS** from configuration. |
+| Containers | Wrote a **Dockerfile** for each project and a **docker-compose** file that runs gateway, APIs, Redis, and optional Nginx. |
+| Secrets | Stored **Auth0** and **Redis** settings in **dotnet user-secrets** locally — nothing sensitive is committed; **appsettings** only has placeholders. |
+| CI | Added a **GitHub Actions** workflow that runs **`dotnet build`** on push/PR. |
 
-## Architecture
+## How I structured it
 
 ```mermaid
 flowchart LR
@@ -42,221 +43,89 @@ flowchart LR
   Auth0 -.->|JWT_JWKS| G
 ```
 
-## Prerequisites
+## What I ran and verified locally
 
-- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) — optional for Compose; required if you use **Redis** at `localhost:6379` via a container
-- [Auth0](https://auth0.com/) free tenant — optional until you enable JWT on the gateway
+I typically started **four** processes: **Api1**, **Api2**, **Api3**, and **Gateway** (`dotnet run` per project). I confirmed **liveness** at **`/health`** and **readiness** at **`/health/ready`** (including **redis** and **api1–api3** when Redis and all APIs were up). I exercised routing through the gateway to each backend (e.g. **`/api/service-a/api/whoami`** → **Api1**).
 
-## Build
+I integrated **Auth0** with my own API identifier and M2M application, stored **Domain** and **Audience** in user secrets, obtained an **access token** with **Invoke-RestMethod** against the token endpoint, and called the gateway with **`curl.exe`** and **`Authorization: Bearer`**. A **401** without a token and **200** with a valid token matched what I expected.
 
-```bash
-dotnet build ShawnApiGateway.sln -c Release
-```
+I ran **`dotnet build ShawnApiGateway.sln -c Release`** and got **Build succeeded** with **zero errors and zero warnings** across **Api1**, **Api2**, **Api3**, and **Gateway**.
 
-CI runs the same on **push** / **PR** (see [.github/workflows/dotnet.yml](.github/workflows/dotnet.yml)).
+I also brought up **Docker Compose** to mirror a containerized layout (gateway on host port **5000**, Nginx on **8080**, Redis on **6379**). I have not deployed this to a cloud provider yet; the compose file and env-var patterns are there for when I do.
 
-## Run locally (development)
+## Tech I used
 
-1. Start the three APIs (separate terminals):
+- **C#**, **.NET 8**, **ASP.NET Core** (minimal APIs, middleware)  
+- **YARP** (clusters, routes, transforms)  
+- **OAuth 2.0 / OIDC**, **Auth0**, JWT Bearer, client credentials  
+- **Rate limiting**, **StackExchange.Redis**  
+- **Health checks** (live vs ready)  
+- **Serilog**  
+- **Docker**, **Docker Compose**, **Nginx**  
+- **Git**, **GitHub**, **GitHub Actions**
 
-   ```bash
-   dotnet run --project src/Api1/Api1.csproj
-   dotnet run --project src/Api2/Api2.csproj
-   dotnet run --project src/Api3/Api3.csproj
-   ```
+## How I handled secrets
 
-2. Start the gateway:
+I kept **Auth0** and **Redis** connection details out of the repository — **user secrets** locally, and the same values would go in environment variables or a host secret store in production. [appsettings.json](src/Gateway/appsettings.json) intentionally leaves empty placeholders.
 
-   ```bash
-   dotnet run --project src/Gateway/Gateway.csproj
-   ```
+## Screenshots (proof of my local run)
 
-   Default URL: **http://localhost:5000** (see [launchSettings](src/Gateway/Properties/launchSettings.json)).
-
-3. **If port 5000 fails on Windows** (nothing listening / connection refused), bind another port:
-
-   ```bash
-   dotnet run --project src/Gateway/Gateway.csproj --urls "http://localhost:5080"
-   ```
-
-   Use that port in all URLs below instead of `5000`.
-
-### Smoke tests
-
-Replace `PORT` with `5000` or your chosen port (e.g. `5080`).
-
-| Check | URL / action |
-|-------|----------------|
-| Liveness | `GET http://localhost:PORT/health` → `{ "status": "live" }` |
-| Readiness | `GET http://localhost:PORT/health/ready` → JSON with `api1` / `api2` / `api3` (and `redis` if Redis is configured) |
-| Routing | `GET http://localhost:PORT/api/service-a/api/whoami` → Api1 (anonymous if Auth0 not configured) |
-| Echo | `POST http://localhost:PORT/api/service-c/api/echo` with a body → Api3 echoes |
-
-## Auth0 (JWT at the gateway)
-
-1. **Auth0 Dashboard** → **Applications** → **APIs** → **Create API**  
-   - Note the **Identifier** (this is your **audience**), e.g. `https://shawn-api-gateway`.
-
-2. **Applications** → **Create Application** → type **Machine to Machine** → authorize it for **your API** and grant at least one **permission** (define permissions under the API’s **Permissions** tab if the list is empty).
-
-3. Configure the gateway (**do not commit** secrets):
-
-   ```bash
-   dotnet user-secrets set "Auth0:Domain" "your-tenant.us.auth0.com" --project src/Gateway/Gateway.csproj
-   dotnet user-secrets set "Auth0:Audience" "https://your-api-identifier" --project src/Gateway/Gateway.csproj
-   ```
-
-4. Restart the gateway.
-
-5. Obtain an **access token** (client credentials), then call the gateway:
-
-   ```http
-   Authorization: Bearer <access_token>
-   ```
-
-### End-to-end token test (PowerShell)
-
-After setting user secrets and restarting the gateway:
-
-```powershell
-$tenant = "your-tenant.us.auth0.com"
-$body = @{
-  client_id     = "YOUR_M2M_CLIENT_ID"
-  client_secret = "YOUR_M2M_CLIENT_SECRET"
-  audience      = "https://your-api-identifier"
-  grant_type    = "client_credentials"
-} | ConvertTo-Json
-
-$r = Invoke-RestMethod -Uri "https://$tenant/oauth/token" -Method Post -Body $body -ContentType "application/json"
-
-curl.exe -H "Authorization: Bearer $($r.access_token)" http://localhost:5000/api/service-a/api/whoami
-```
-
-- **401** without `Authorization` on proxied routes when Auth0 is configured = expected.  
-- **200** with a valid **access token** for your API audience = JWT validation working.
-
-Auth0’s **Quickstart** for your M2M app also shows a **cURL** example; on Windows prefer **`curl.exe`** instead of `curl`.
-
-## Redis and rate limiting
-
-- **No** `ConnectionStrings:Redis`: in-memory **fixed-window** rate limiter per IP on proxied routes.
-- **With** Redis (`localhost:6379` locally, or a cloud URL such as Upstash `rediss://...`): Redis-backed rate limiting and a **`redis`** entry on `/health/ready`.
-
-```bash
-dotnet user-secrets set "ConnectionStrings:Redis" "localhost:6379" --project src/Gateway/Gateway.csproj
-```
-
-If this is set, run Redis (e.g. `docker run -d -p 6379:6379 redis:7-alpine`) before starting the gateway.
-
-## Docker
-
-From the repository root:
-
-```bash
-docker compose up --build
-```
-
-- Gateway: **http://localhost:5000** (host → container `8080`)
-- Nginx in front of the gateway: **http://localhost:8080**
-- Redis: **localhost:6379**
-
-Set `Auth0__Domain` and `Auth0__Audience` in [docker-compose.yml](docker-compose.yml) (or an env file) for JWT enforcement in containers.
-
-## Deployment (Render, AWS EC2, Oracle Cloud, etc.)
-
-- Publish: `dotnet publish -c Release` per project, or deploy the Docker images.
-- Configure: `ConnectionStrings__Redis`, `Auth0__Domain`, `Auth0__Audience`, and `ReverseProxy__Clusters__...` / `Backends__Api*` for real service URLs.
-- Keep secrets in the host’s secret manager.
-
-## Technologies
-
-Libraries and patterns used in this repo (for orientation when reading the code):
-
-- C#, **.NET 8**, **ASP.NET Core**, minimal APIs, middleware pipeline  
-- **YARP**: clusters, routes, path transforms, forwarded headers  
-- **OAuth 2.0 / OIDC**: JWT validation, **Auth0**, client-credentials flow  
-- **Rate limiting**, optional **Redis** (StackExchange.Redis)  
-- **Health checks** (liveness vs readiness)  
-- **Structured logging** (Serilog)  
-- **Docker**, **Docker Compose**, **Nginx** in Compose  
-- **GitHub Actions** for `dotnet build` on push/PR  
-
-## Security
-
-Auth0, Redis URLs, and other secrets belong in **user secrets**, **environment variables**, or your host’s secret store — not in git. [appsettings.json](src/Gateway/appsettings.json) uses empty placeholders by design.
-
-## Local run verification (screenshots)
-
-The images below were taken while running this solution on a developer machine. They document **what was run** and act as **evidence** that routing, health checks, Auth0 client-credentials, JWT validation at the gateway, and a Release build all work as intended. **Tokens and client secrets are redacted** in the captures; they are not stored in the repository.
-
-To refresh these files from Cursor’s local asset cache (Windows; long paths supported), run:
-
-`python scripts/copy_screenshots_to_docs.py`
+These are captures from **my** machine while everything was working. Sensitive values (**client_secret**, **tokens**) are **redacted** in the images; they are not in git.
 
 ---
 
-### 1. Auth0 client credentials token request (PowerShell)
+### 1. Auth0 client credentials (PowerShell)
 
 ![Auth0 client credentials token request in PowerShell](docs/screenshots/01-auth0-client-credentials.png)
 
-**What I did:** In PowerShell I set my Auth0 tenant, built a JSON body with the M2M application’s `client_id`, `client_secret`, audience `https://shawn-api-gateway`, and `grant_type` `client_credentials`, then called `Invoke-RestMethod` against `https://<tenant>/oauth/token` and printed `access_token`.
-
-**What this shows:** The identity provider accepts the machine-to-machine application and returns an **access token** for my API audience. That is the same OAuth 2.0 flow the gateway relies on when clients send a Bearer JWT.
+I used PowerShell to POST to my Auth0 tenant’s **`/oauth/token`** with **`client_credentials`**, my M2M **client_id** / **client_secret**, and audience **`https://shawn-api-gateway`**, then read **`access_token`** from the response. This proved my M2M app is authorized for my API and that I can mint tokens the same way a service client would.
 
 ---
 
-### 2. Authenticated request through the gateway to Api1 (JWT Bearer)
+### 2. JWT through the gateway to Api1
 
 ![curl with JWT Bearer through gateway to Api1 whoami](docs/screenshots/02-jwt-bearer-gateway-api1.png)
 
-**What I did:** With Api1–Api3 and the Gateway running, I called `curl.exe` against `http://localhost:5080/api/service-a/api/whoami` with header `Authorization: Bearer <access_token>` (token from step 1).
-
-**What this shows:** The **gateway validated the JWT** and forwarded the request to the **service-a** route; the response `{"service":"Api1"}` proves **YARP routing** and **end-to-end auth** to the correct backend.
+With all services running, I called **`http://localhost:5080/api/service-a/api/whoami`** using **`curl.exe`** and a **Bearer** token from the previous step. The **`{"service":"Api1"}`** response showed the gateway **validated the JWT** and **routed** to the right backend.
 
 ---
 
-### 3. Four .NET services running locally (Api1, Api2, Api3, YARP Gateway)
+### 3. Four services running at once
 
 ![Four terminals: Api1 Api2 Api3 and Gateway with YARP](docs/screenshots/03-four-services-yarp-gateway.png)
 
-**What I did:** I opened four terminals, `cd`’d to the solution root, and ran `dotnet run` for `src/Api1`, `src/Api2`, `src/Api3`, and `src/Gateway` so each process stayed up with its own listening URL.
-
-**What this shows:** A **multi-service** setup: backends on **5001–5003** and the gateway loading **YARP** configuration. This matches how the gateway is meant to be exercised in development.
+I ran **dotnet** for **Api1**, **Api2**, **Api3**, and **Gateway** in separate terminals. The logs show listening URLs **5001–5003** and the gateway loading **YARP** configuration — my usual layout for end-to-end tests.
 
 ---
 
-### 4. Gateway readiness probe — Redis and Api1–Api3 healthy
+### 4. Readiness: Redis + three APIs healthy
 
 ![Browser JSON for GET /health/ready on localhost:5000](docs/screenshots/04-health-ready-redis-apis.png)
 
-**What I did:** With all services and Redis running, I opened `http://localhost:5000/health/ready` in a browser.
-
-**What this shows:** The gateway’s **readiness** endpoint aggregates checks: **redis**, **api1**, **api2**, **api3** all **Healthy**. That confirms the gateway can reach its dependencies before you treat the stack as “ready.”
+I opened **`http://localhost:5000/health/ready`** in a browser while Redis and all backends were up. The JSON shows **redis**, **api1**, **api2**, and **api3** all **Healthy** — confirmation my readiness checks and wiring worked.
 
 ---
 
-### 5. Release build — entire solution
+### 5. Release build of the full solution
 
 ![dotnet build ShawnApiGateway.sln Release succeeded](docs/screenshots/05-release-build-succeeded.png)
 
-**What I did:** From the solution root I ran `dotnet build ShawnApiGateway.sln -c Release`.
-
-**What this shows:** **Api1**, **Api2**, **Api3**, and **Gateway** all compile in **Release** with **0 errors** and **0 warnings**, i.e. the full solution is in a shippable configuration from a build perspective.
+I built **`ShawnApiGateway.sln`** in **Release**. The output shows all four projects compiling cleanly with **no errors or warnings**.
 
 ---
 
-## Solution layout
+## Repo layout
 
-| Path | Role |
-|------|------|
-| [ShawnApiGateway.sln](ShawnApiGateway.sln) | Solution |
-| [src/Gateway](src/Gateway) | YARP, JWT, rate limits, Serilog, health |
-| [src/Api1](src/Api1)–[Api3](src/Api3) | Sample backends |
-| [docker-compose.yml](docker-compose.yml) | Full stack + Redis + optional Nginx |
-| [nginx/nginx.conf](nginx/nginx.conf) | Reverse proxy to gateway |
-| [docs/screenshots/](docs/screenshots/) | Local verification images (see README section) |
+| Path | What it is |
+|------|------------|
+| [ShawnApiGateway.sln](ShawnApiGateway.sln) | Solution file |
+| [src/Gateway](src/Gateway) | Gateway: YARP, JWT, rate limits, Serilog, health |
+| [src/Api1](src/Api1)–[Api3](src/Api3) | My three sample APIs |
+| [docker-compose.yml](docker-compose.yml) | How I compose gateway, APIs, Redis, Nginx |
+| [nginx/nginx.conf](nginx/nginx.conf) | Nginx proxy in front of the gateway in Compose |
+| [docs/screenshots/](docs/screenshots/) | The screenshots above |
+| [scripts/copy_screenshots_to_docs.py](scripts/copy_screenshots_to_docs.py) | Helper I use on Windows to recopy images from Cursor’s asset folder into **`docs/screenshots`** (long-path safe) |
 
 ## License
 
-No license file is included yet. Add a `LICENSE` file if you want to specify terms for reuse.
+I have not added a **`LICENSE`** file yet.
